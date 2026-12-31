@@ -1,0 +1,558 @@
+<div class="sparking-bg min-vh-100 text-light pb-5">
+
+  <!-- ==================== ZONA SUPERIOR FIJA: LOGO + EQUIPO + DP COST + BARRA ROSTER ==================== -->
+  <section class="team-header sticky-top border-bottom border-secondary py-3 px-4 position-relative">
+
+    <!-- ÚNICO BOTÓN "?" EN LA ESQUINA SUPERIOR DERECHA -->
+    <button type="button"
+            class="help-corner-btn rounded-circle fw-black"
+            title="Guía rápida de la aplicación"
+            aria-label="Abrir ayuda"
+            (click)="openHelpModal($event)">
+      ?
+    </button>
+
+    <div class="container">
+
+      <!-- LOGO DEL JUEGO + SUBTÍTULO TEAM BUILDER -->
+      <div class="text-center mb-3">
+        <img src="assets/logo.png"
+             alt="Dragon Ball: Sparking! ZERO"
+             class="game-logo-img mb-1"
+             onerror="this.style.display='none'">
+        <div class="team-builder-subtitle text-uppercase fw-black">
+          ⚡ Team Builder ⚡
+        </div>
+      </div>
+      
+      <!-- Alerta si el equipo está lleno y toca elegir a quién sustituir -->
+      <div *ngIf="pendingReplacementChar" class="alert alert-warning d-flex justify-content-between align-items-center py-2 mb-3">
+        <span>
+          ⚠️ Equipo lleno. <strong>Haz clic en el personaje de arriba que quieras sustituir</strong> por <strong>{{ pendingReplacementChar.name }}</strong>.
+        </span>
+        <button class="btn btn-sm btn-dark" (click)="cancelReplacement()">Cancelar</button>
+      </div>
+
+      <!-- Alerta si se ha pulsado "Mover" en un miembro del equipo -->
+      <div *ngIf="movingFromSlotIndex !== null" class="alert alert-info d-flex justify-content-between align-items-center py-2 mb-3">
+        <span>
+          🔄 Selecciona otra casilla del equipo para intercambiar de posición a <strong>{{ teamSlots[movingFromSlotIndex]?.name }}</strong>.
+        </span>
+        <button class="btn btn-sm btn-dark" (click)="cancelMove()">Cancelar</button>
+      </div>
+
+      <div class="d-flex flex-wrap align-items-center justify-content-center gap-4">
+        
+        <!-- 5 CASILLAS DE EQUIPO -->
+        <div class="d-flex gap-2 gap-md-3">
+          <div 
+            *ngFor="let slot of teamSlots; let i = index"
+            class="team-slot rounded position-relative d-flex align-items-center justify-content-center"
+            [class.slot-filled]="slot !== null"
+            [class.slot-replace-mode]="pendingReplacementChar !== null"
+            [class.slot-moving-source]="movingFromSlotIndex === i"
+            [class.slot-moving-target]="movingFromSlotIndex !== null && movingFromSlotIndex !== i"
+            (click)="onSlotClick(i, $event)"
+            [title]="slot ? 'Clic para ver opciones' : 'Slot vacío'">
+            
+            <ng-container *ngIf="slot; else emptySlot">
+              <img [src]="slot.image" [alt]="slot.name" class="w-100 h-100 object-fit-cover rounded">
+              <span class="badge bg-dark border border-warning text-warning position-absolute bottom-0 end-0 m-1">
+                {{ slot.dpCost }}
+              </span>
+
+              <!-- DESPLEGABLE DE OPCIONES DEL MIEMBRO DEL EQUIPO -->
+              <div *ngIf="openSlotMenuIndex === i"
+                   class="slot-action-menu rounded shadow-lg py-1"
+                   (click)="$event.stopPropagation()">
+                <button type="button"
+                        class="slot-action-btn"
+                        (click)="viewSlotCharacterData(slot, $event)">
+                  📄 Datos
+                </button>
+                <button type="button"
+                        class="slot-action-btn"
+                        (click)="startMovingSlot(i, $event)">
+                  🔄 Mover
+                </button>
+                <button type="button"
+                        class="slot-action-btn text-danger"
+                        (click)="removeSlotCharacter(i, $event)">
+                  🗑️ Quitar del equipo
+                </button>
+              </div>
+            </ng-container>
+
+            <ng-template #emptySlot>
+              <span class="text-secondary fw-bold fs-4">+</span>
+            </ng-template>
+          </div>
+        </div>
+
+        <!-- CONTADOR DP COST + TOGGLE DP BATTLE -->
+        <div class="dp-counter-box px-4 py-2 rounded border text-center"
+             [class.border-info]="!isDpBattleMode || totalDpCost <= 15"
+             [class.border-danger]="isDpBattleMode && totalDpCost > 15">
+          
+          <div class="d-flex align-items-center justify-content-center gap-2 mb-1">
+            <small class="text-uppercase text-secondary fw-bold">DP Cost</small>
+            <div class="form-check form-switch m-0" title="Activar o desactivar el límite de 15 DP">
+              <input class="form-check-input"
+                     type="checkbox"
+                     id="toggleDpBattle"
+                     [(ngModel)]="isDpBattleMode">
+            </div>
+          </div>
+
+          <ng-container *ngIf="isDpBattleMode; else freeModeDp">
+            <span class="display-5 fw-black"
+                  [class.text-info]="totalDpCost <= 15"
+                  [class.text-danger]="totalDpCost > 15">
+              {{ totalDpCost }}
+            </span>
+            <span class="text-secondary fs-5"> / 15</span>
+          </ng-container>
+
+          <ng-template #freeModeDp>
+            <span class="display-5 fw-black text-warning">{{ totalDpCost }}</span>
+            <span class="text-secondary fs-5"> / ∞</span>
+          </ng-template>
+        </div>
+
+      </div>
+
+      <!-- MENSAJE DE ESTADO DEL EQUIPO + BOTÓN INICIAR BATALLA -->
+      <div class="d-flex flex-wrap align-items-center justify-content-center gap-3 mt-2">
+        <p *ngIf="isTeamEmpty" class="text-white fw-bold mb-0 fs-6">
+          ¡Elije algún personaje para formar tu equipo!
+        </p>
+
+        <p *ngIf="!isTeamEmpty && isDpBattleMode && totalDpCost <= 15" class="text-success fw-bold mb-0 fs-6">
+          ¡Equipo válido para DP Battle!
+        </p>
+
+        <p *ngIf="!isTeamEmpty && !isDpBattleMode" class="text-warning fw-bold mb-0 fs-6">
+          🔥 Modo Libre activado (sin límite de DP)
+        </p>
+
+        <p *ngIf="!isTeamEmpty && isDpBattleMode && totalDpCost > 15" class="text-danger fw-bold mb-0 fs-6">
+          Equipo inválido para DP Battles
+        </p>
+
+        <!-- BOTÓN INICIAR BATALLA (Solo si el equipo es válido) -->
+        <button *ngIf="isTeamValid"
+                type="button"
+                class="btn btn-warning btn-sm fw-black text-uppercase px-3 py-1 start-battle-btn"
+                (click)="startBattle()">
+          ⚔️ Iniciar Batalla
+        </button>
+      </div>
+
+      <!-- BARRA DE CONTROL SIEMPRE VISIBLE: SELECCIÓN DE PERSONAJES + TOGGLE -->
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3 pt-2 border-top border-secondary">
+        <h5 class="fw-bold mb-0 text-uppercase">Selección de Personajes</h5>
+
+        <div class="form-check form-switch fs-5 mb-0">
+          <input 
+            class="form-check-input" 
+            type="checkbox" 
+            id="toggleTransformations" 
+            [(ngModel)]="showTransformationsInGrid">
+          <label class="form-check-label fs-6 text-light" for="toggleTransformations">
+            Mostrar transformaciones en el roster
+          </label>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- ==================== ZONA INFERIOR: SELECTOR DE PERSONAJES ==================== -->
+  <main class="container mt-4">
+
+    <!-- CUADRÍCULA DE PERSONAJES (SOLO IMAGEN + HOVER EMERGENTE) -->
+    <div class="row g-3">
+      <div class="col-4 col-sm-3 col-md-2" *ngFor="let char of visibleRoster">
+        
+        <div class="char-card position-relative rounded"
+             [class.char-disabled]="isCharacterDisabled(char)"
+             (click)="openCharacterModal(char)">
+          
+          <!-- Imagen limpia del personaje -->
+          <img [src]="char.image" [alt]="char.name" class="w-100 h-100 object-fit-cover rounded char-img">
+
+          <!-- Etiqueta sutil si ya está en el equipo -->
+          <span *ngIf="isCharacterDisabled(char)" class="badge bg-secondary position-absolute top-0 start-0 m-1 opacity-75">
+            En equipo
+          </span>
+
+          <!-- FICHAS EMERGENTES AL HACER HOVER (Solo si el toggle está desactivado y tiene formas/fusiones) -->
+          <div *ngIf="!showTransformationsInGrid && (getTransformations(char).length > 0 || getFusions(char).length > 0)" 
+               class="hover-forms-popup p-2 rounded shadow-lg">
+            
+            <div class="d-flex flex-wrap justify-content-center gap-1">
+              <!-- Mini fichas de Transformaciones -->
+              <img *ngFor="let form of getTransformations(char)"
+                   [src]="form.image"
+                   [title]="form.name"
+                   class="mini-form-thumb rounded border border-warning"
+                   [class.mini-disabled]="isCharacterDisabled(form)"
+                   (click)="openCharacterModal(form, $event)">
+
+              <!-- Mini fichas de Fusiones -->
+              <img *ngFor="let fusion of getFusions(char)"
+                   [src]="fusion.image"
+                   [title]="'Fusión: ' + fusion.name"
+                   class="mini-form-thumb rounded border border-info"
+                   [class.mini-disabled]="isCharacterDisabled(fusion)"
+                   (click)="openCharacterModal(fusion, $event)">
+            </div>
+          </div>
+
+        </div>
+
+      </div>
+    </div>
+
+  </main>
+
+  <!-- ==================== FICHA DETALLADA DEL PERSONAJE (MODAL) ==================== -->
+  <div *ngIf="selectedCharacter" class="modal-backdrop-custom d-flex align-items-center justify-content-center p-3" (click)="closeModal()">
+    <div class="char-modal-shell d-flex align-items-center justify-content-center gap-2 gap-md-3 w-100" style="max-width: 840px;">
+
+      <!-- FLECHA IZQUIERDA: PERSONAJE ANTERIOR -->
+      <button *ngIf="modalNavigationRoster.length > 1"
+              type="button"
+              class="btn btn-outline-warning char-nav-arrow-btn rounded-circle"
+              title="Personaje anterior"
+              (click)="prevCharacterInModal($event)">
+        &#10094;
+      </button>
+
+      <div class="modal-card bg-dark text-light border border-secondary rounded shadow-lg p-4 flex-grow-1" style="max-width: 720px; width: 100%;" (click)="$event.stopPropagation()">
+        
+        <div class="row g-4 align-items-center">
+          <!-- Columna izquierda: Imagen grande + Moveset Showcase con flechas -->
+          <div class="col-md-5 d-flex flex-column align-items-center gap-3">
+            <img [src]="selectedCharacter.image" 
+                 [alt]="selectedCharacter.name" 
+                 class="img-fluid rounded border border-secondary clickable-media" 
+                 style="max-height: 220px; object-fit: contain;"
+                 title="Clic para ampliar imagen"
+                 (click)="openExpandedImage(selectedCharacter, $event)">
+
+            <!-- MOVESET SHOWCASE -->
+            <div *ngIf="selectedCharacter.moveset && selectedCharacter.moveset.length > 0" 
+                 class="showcase-box w-100 rounded border border-secondary p-2 text-center">
+              
+              <div class="d-flex justify-content-between align-items-center mb-1 px-1">
+                <span class="badge bg-danger text-uppercase" style="font-size: 0.65rem;">● Showcase</span>
+                <small class="text-secondary fw-bold" style="font-size: 0.75rem;">
+                  {{ currentMoveIndex + 1 }} / {{ selectedCharacter.moveset.length }}
+                </small>
+              </div>
+
+              <!-- Contenedor del GIF con flechas laterales -->
+              <div class="d-flex align-items-center gap-1">
+                <button *ngIf="selectedCharacter.moveset.length > 1"
+                        type="button"
+                        class="btn btn-sm btn-outline-info px-2 py-1 showcase-arrow-btn"
+                        title="Anterior"
+                        (click)="prevMove()">
+                  &#10094;
+                </button>
+
+                <div class="showcase-gif-wrapper flex-grow-1 rounded overflow-hidden bg-black clickable-media"
+                     title="Clic para ampliar GIF"
+                     (click)="openExpandedGif($event)">
+                  <img [src]="selectedCharacter.moveset[currentMoveIndex].gif"
+                       [alt]="selectedCharacter.moveset[currentMoveIndex].name"
+                       referrerpolicy="no-referrer"
+                       class="w-100 h-100 object-fit-cover">
+                </div>
+
+                <button *ngIf="selectedCharacter.moveset.length > 1"
+                        type="button"
+                        class="btn btn-sm btn-outline-info px-2 py-1 showcase-arrow-btn"
+                        title="Siguiente"
+                        (click)="nextMove()">
+                  &#10095;
+                </button>
+              </div>
+
+              <!-- Nombre del ataque debajo del GIF -->
+              <div class="mt-2 fw-bold text-info small text-truncate px-1">
+                {{ selectedCharacter.moveset[currentMoveIndex].name }}
+              </div>
+
+              <!-- Puntos inferiores para saltar directamente -->
+              <div *ngIf="selectedCharacter.moveset.length > 1" class="d-flex justify-content-center gap-2 mt-1">
+                <span *ngFor="let move of selectedCharacter.moveset; let idx = index"
+                      class="showcase-dot"
+                      [class.active]="idx === currentMoveIndex"
+                      [title]="move.name"
+                      (click)="selectMove(idx)">
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Columna derecha: Datos + Transformaciones + Fusiones + Botón Añadir -->
+          <div class="col-md-7 d-flex flex-column">
+            <div class="d-flex justify-content-between align-items-start mb-2">
+              <h3 class="fw-bold mb-0">{{ selectedCharacter.name }}</h3>
+              <span class="badge bg-warning text-dark fs-6 px-3 py-2">
+                DP: {{ selectedCharacter.dpCost }}
+              </span>
+            </div>
+
+            <hr class="border-secondary">
+
+            <!-- APARTADO 1: TRANSFORMACIONES -->
+            <div class="mb-3">
+              <h6 class="text-warning text-uppercase fw-bold small mb-2">⚡ Transformaciones / Formas</h6>
+              <div *ngIf="getTransformations(selectedCharacter).length > 0; else noTransforms" class="d-flex flex-wrap gap-2">
+                <div *ngFor="let form of getTransformations(selectedCharacter)" 
+                     class="sub-char-card rounded overflow-hidden border border-warning"
+                     [class.mini-disabled]="isCharacterDisabled(form)"
+                     [title]="form.name"
+                     (click)="openCharacterModal(form)">
+                  <img [src]="form.image" [alt]="form.name" class="w-100 h-100 object-fit-cover">
+                </div>
+              </div>
+              <ng-template #noTransforms>
+                <span class="text-secondary small">Sin transformaciones disponibles</span>
+              </ng-template>
+            </div>
+
+            <!-- APARTADO 2: FUSIONES -->
+            <div class="mb-4">
+              <h6 class="text-info text-uppercase fw-bold small mb-2">🌀 Fusiones</h6>
+              <div *ngIf="getFusions(selectedCharacter).length > 0; else noFusions" class="d-flex flex-wrap gap-2">
+                <div *ngFor="let fusion of getFusions(selectedCharacter)" 
+                     class="sub-char-card rounded overflow-hidden border border-info"
+                     [class.mini-disabled]="isCharacterDisabled(fusion)"
+                     [title]="fusion.name"
+                     (click)="openCharacterModal(fusion)">
+                  <img [src]="fusion.image" [alt]="fusion.name" class="w-100 h-100 object-fit-cover">
+                </div>
+              </div>
+              <ng-template #noFusions>
+                <span class="text-secondary small">Sin fusiones disponibles</span>
+              </ng-template>
+            </div>
+
+            <!-- BOTONES DE ACCIÓN -->
+            <div class="d-flex gap-2 mt-auto">
+              <button 
+                class="btn fw-bold flex-grow-1 py-2"
+                [class.btn-primary]="!isCharacterDisabled(selectedCharacter)"
+                [class.btn-secondary]="isCharacterDisabled(selectedCharacter)"
+                [disabled]="isCharacterDisabled(selectedCharacter)"
+                (click)="addToTeam(selectedCharacter)">
+                {{ isCharacterDisabled(selectedCharacter) ? '🚫 Ya seleccionado en el equipo' : '➕ Añadir al equipo' }}
+              </button>
+              <button class="btn btn-outline-secondary py-2" (click)="closeModal()">
+                Cerrar
+              </button>
+            </div>
+
+          </div>
+        </div>
+
+      </div>
+
+      <!-- FLECHA DERECHA: SIGUIENTE PERSONAJE -->
+      <button *ngIf="modalNavigationRoster.length > 1"
+              type="button"
+              class="btn btn-outline-warning char-nav-arrow-btn rounded-circle"
+              title="Siguiente personaje"
+              (click)="nextCharacterInModal($event)">
+        &#10095;
+      </button>
+
+    </div>
+  </div>
+
+  <!-- ==================== VISOR AMPLIADO (IMAGEN CON NOMBRE ABAJO / GIF CON ATAQUE ARRIBA) ==================== -->
+  <div *ngIf="expandedMedia" class="expanded-media-backdrop d-flex align-items-center justify-content-center p-4" (click)="closeExpandedMedia($event)">
+    <div class="expanded-media-card bg-dark text-light border border-info rounded shadow-lg p-3 p-md-4 text-center position-relative" (click)="$event.stopPropagation()">
+      
+      <button type="button" 
+              class="btn-close btn-close-white position-absolute top-0 end-0 m-3" 
+              aria-label="Cerrar"
+              (click)="closeExpandedMedia($event)">
+      </button>
+
+      <!-- Si es GIF del moveset: nombre del ataque ENCIMA -->
+      <h4 *ngIf="expandedMedia.titlePosition === 'top'" class="fw-bold text-info mb-3 pe-4">
+        {{ expandedMedia.title }}
+      </h4>
+
+      <!-- Contenedor con flechas si estamos viendo un GIF y hay más de 1 ataque -->
+      <div class="d-flex align-items-center justify-content-center gap-2 gap-md-3">
+        <button *ngIf="expandedMedia.isGif && (selectedCharacter?.moveset?.length || 0) > 1"
+                type="button"
+                class="btn btn-outline-info px-2 px-md-3 py-2 showcase-arrow-btn expanded-arrow-btn"
+                title="Anterior"
+                (click)="prevMove()">
+          &#10094;
+        </button>
+
+        <div class="d-flex justify-content-center align-items-center flex-grow-1">
+          <img [src]="expandedMedia.src"
+               [alt]="expandedMedia.title"
+               referrerpolicy="no-referrer"
+               class="expanded-media-img rounded"
+               [class.expanded-gif-img]="expandedMedia.isGif">
+        </div>
+
+        <button *ngIf="expandedMedia.isGif && (selectedCharacter?.moveset?.length || 0) > 1"
+                type="button"
+                class="btn btn-outline-info px-2 px-md-3 py-2 showcase-arrow-btn expanded-arrow-btn"
+                title="Siguiente"
+                (click)="nextMove()">
+          &#10095;
+        </button>
+      </div>
+
+      <!-- Puntos para saltar entre ataques dentro del visor ampliado -->
+      <div *ngIf="expandedMedia.isGif && (selectedCharacter?.moveset?.length || 0) > 1" class="d-flex justify-content-center gap-2 mt-3">
+        <span *ngFor="let move of selectedCharacter?.moveset; let idx = index"
+              class="showcase-dot"
+              [class.active]="idx === currentMoveIndex"
+              [title]="move.name"
+              (click)="selectMove(idx)">
+        </span>
+      </div>
+
+      <!-- Si es imagen de personaje: nombre del personaje DEBAJO -->
+      <h4 *ngIf="expandedMedia.titlePosition === 'bottom'" class="fw-bold text-warning mt-3 mb-0">
+        {{ expandedMedia.title }}
+      </h4>
+
+    </div>
+  </div>
+
+  <!-- ==================== VENTANA DE INICIAR BATALLA (5 CUADROS EN ORDEN) ==================== -->
+  <div *ngIf="isBattleModalOpen" class="modal-backdrop-custom d-flex align-items-center justify-content-center p-3" (click)="closeBattleModal()">
+    <div class="battle-modal-card bg-dark text-light border border-warning rounded shadow-lg p-4 text-center position-relative" style="max-width: 960px; width: 100%; max-height: 90vh; overflow-y: auto;" (click)="$event.stopPropagation()">
+      
+      <button type="button"
+              class="btn-close btn-close-white position-absolute top-0 end-0 m-3"
+              aria-label="Cerrar"
+              (click)="closeBattleModal()">
+      </button>
+
+      <div class="mb-4">
+        <span class="badge bg-warning text-dark text-uppercase fw-bold px-3 py-1 mb-2">
+          {{ isDpBattleMode ? 'DP Battle • ' + totalDpCost + ' / 15 DP' : 'Batalla Libre • ' + totalDpCost + ' DP' }}
+        </span>
+        <h3 class="fw-black text-uppercase mb-0 battle-title">BREAK THE LIMITS</h3>
+      </div>
+
+      <!-- Cuadros en orden según la posición del equipo -->
+      <div *ngIf="battleUltimateCards.length > 0; else noBattleUltis" class="row g-3 justify-content-center">
+        <div class="col-12 col-sm-6 col-md-4" *ngFor="let card of battleUltimateCards">
+          <div class="battle-stage rounded border border-secondary p-2 h-100 d-flex flex-column justify-content-between">
+            <div class="d-flex align-items-center justify-content-between gap-2 mb-2 px-1">
+              <div class="d-flex align-items-center gap-2 text-truncate">
+                <span class="badge bg-warning text-dark fw-bold">#{{ card.slotIndex }}</span>
+                <img [src]="card.charImage" [alt]="card.charName" class="rounded" style="width: 28px; height: 28px; object-fit: cover;">
+                <small class="fw-bold text-light text-truncate">{{ card.charName }}</small>
+              </div>
+            </div>
+
+            <div class="showcase-gif-wrapper rounded overflow-hidden bg-black mb-2">
+              <img [src]="card.gif"
+                   [alt]="card.moveName"
+                   referrerpolicy="no-referrer"
+                   class="w-100 h-100 object-fit-cover">
+            </div>
+
+            <div class="fw-bold text-info small text-truncate">
+              {{ card.moveName }}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <ng-template #noBattleUltis>
+        <div class="battle-stage rounded border border-secondary p-4">
+          <p class="text-secondary mb-0">
+            Ningún personaje del equipo tiene GIFs cargados en su moveset todavía.
+          </p>
+        </div>
+      </ng-template>
+
+      <div class="mt-4">
+        <button type="button" class="btn btn-outline-light px-4" (click)="closeBattleModal()">
+          Cerrar
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- ==================== MODAL DE AYUDA (?) CON CARRUSEL DE FLECHAS ==================== -->
+  <div *ngIf="isHelpModalOpen" class="modal-backdrop-custom d-flex align-items-center justify-content-center p-3" (click)="closeHelpModal()">
+    <div class="help-modal-card bg-dark text-light border border-info rounded shadow-lg p-4 text-center position-relative" (click)="$event.stopPropagation()">
+
+      <button type="button"
+              class="btn-close btn-close-white position-absolute top-0 end-0 m-3"
+              aria-label="Cerrar ayuda"
+              (click)="closeHelpModal()">
+      </button>
+
+      <span class="badge bg-info text-dark text-uppercase fw-bold px-3 py-1 mb-2">
+        {{ helpSlides[currentHelpSlideIndex].badge }}
+      </span>
+
+      <h4 class="fw-bold text-warning mb-3">
+        {{ helpSlides[currentHelpSlideIndex].title }}
+      </h4>
+
+      <div class="d-flex align-items-center justify-content-center gap-2 gap-md-3">
+        <button type="button"
+                class="btn btn-outline-info px-2 px-md-3 py-2 showcase-arrow-btn expanded-arrow-btn"
+                title="Apartado anterior"
+                (click)="prevHelpSlide()">
+          &#10094;
+        </button>
+
+        <div class="help-slide-body flex-grow-1 rounded border border-secondary p-3 p-md-4 text-start">
+          <p class="mb-3 text-light">
+            {{ helpSlides[currentHelpSlideIndex].description }}
+          </p>
+          <div class="small text-info fw-semibold">
+            💡 {{ helpSlides[currentHelpSlideIndex].tip }}
+          </div>
+        </div>
+
+        <button type="button"
+                class="btn btn-outline-info px-2 px-md-3 py-2 showcase-arrow-btn expanded-arrow-btn"
+                title="Siguiente apartado"
+                (click)="nextHelpSlide()">
+          &#10095;
+        </button>
+      </div>
+
+      <div class="d-flex justify-content-center gap-2 mt-3">
+        <span *ngFor="let slide of helpSlides; let idx = index"
+              class="showcase-dot"
+              [class.active]="idx === currentHelpSlideIndex"
+              [title]="slide.title"
+              (click)="selectHelpSlide(idx)">
+        </span>
+      </div>
+
+      <div class="mt-4">
+        <button type="button" class="btn btn-outline-light px-4" (click)="closeHelpModal()">
+          Entendido
+        </button>
+      </div>
+
+    </div>
+  </div>
+
+</div>
